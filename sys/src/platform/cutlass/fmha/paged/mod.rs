@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod split;
+mod unmasked;
 
 unsafe extern "C" {
     fn mircuda_flash_attn2_paged_bf16_execute(

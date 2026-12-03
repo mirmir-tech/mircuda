@@ -102,6 +102,52 @@ impl FmhaBf16Plan {
         )
     }
 
+    /// Enqueues `FlashAttention` 2 over packed queries and paged K/V in which
+    /// every query sees every key of its sequence; a sequence may hold more
+    /// queries than keys. `softmax_lse` receives each row's log-sum-exp,
+    /// `[query_heads, total_query_tokens]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_paged_varlen_unmasked<T: DeviceElement>(
+        &self,
+        stream: &Stream,
+        query: &DeviceBuffer<bf16>,
+        key_pages: &DeviceBuffer<u8>,
+        value_pages: &DeviceBuffer<u8>,
+        output: &mut DeviceBuffer<bf16>,
+        query_starts: &DeviceBuffer<u32>,
+        token_counts: &DeviceBuffer<u32>,
+        context_starts: &DeviceBuffer<u32>,
+        block_table: &DeviceBuffer<u32>,
+        softmax_lse_workspace: &mut DeviceBuffer<T>,
+        batch_size: usize,
+        total_query_tokens: usize,
+        max_query_tokens: usize,
+        max_context_tokens: usize,
+        max_blocks: usize,
+        page_block_size: usize,
+        scale: f32,
+    ) -> Result<()> {
+        Ok(self.native.execute_paged_varlen_unmasked(
+            &stream.native,
+            &query.native,
+            &key_pages.native,
+            &value_pages.native,
+            &output.native,
+            &query_starts.native,
+            &token_counts.native,
+            &context_starts.native,
+            &block_table.native,
+            &softmax_lse_workspace.native,
+            batch_size,
+            total_query_tokens,
+            max_query_tokens,
+            max_context_tokens,
+            max_blocks,
+            page_block_size,
+            scale,
+        )?)
+    }
+
     /// Enqueues full or sliding causal `FlashAttention` 2 over paged K/V.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_paged_varlen_windowed<T: DeviceElement>(
