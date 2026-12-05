@@ -5,12 +5,66 @@ use mircuda::{
     VariableGroupedBf16Spec, bf16,
 };
 
-const EXPERTS: usize = 32;
-const TOKENS: usize = 8_192;
-const SELECTED: usize = 4;
-const HIDDEN: usize = 2_880;
-const INTERMEDIATE: usize = 2_880;
 const CYCLES: u16 = 4;
+
+/// The routed experts' geometry: GPT-OSS-20B by default, or the
+/// `EXPERTS`, `TOKENS`, `SELECTED`, `HIDDEN` and `INTERMEDIATE` variables.
+#[derive(Clone, Copy)]
+struct Shape {
+    experts: usize,
+    tokens: usize,
+    selected: usize,
+    hidden: usize,
+    intermediate: usize,
+}
+
+impl Shape {
+    fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let var = |name: &str, default: usize| -> Result<usize, Box<dyn std::error::Error>> {
+            Ok(std::env::var(name).map_or(Ok(default), |value| value.parse())?)
+        };
+        Ok(Self {
+            experts: var("EXPERTS", 32)?,
+            tokens: var("TOKENS", 8_192)?,
+            selected: var("SELECTED", 4)?,
+            hidden: var("HIDDEN", 2_880)?,
+            intermediate: var("INTERMEDIATE", 2_880)?,
+        })
+    }
+}
+
+/// Rows per expert: even, or with `SKEW` set, drawn from expert weights
+/// `exp(SKEW · z)` for a fixed sequence of standard normal `z`, as routing
+/// spreads a prompt's tokens unevenly.
+// Benchmark row counts: far below 2^52, never negative.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn expert_rows(shape: Shape) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+    let routes = shape.tokens * shape.selected;
+    let Ok(skew) = std::env::var("SKEW") else {
+        return Ok(vec![routes / shape.experts; shape.experts]);
+    };
+    let skew: f64 = skew.parse()?;
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut uniform = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let weights: Vec<f64> = (0..shape.experts)
+        .map(|_| {
+            let normal = (-2.0 * uniform().max(1e-12).ln()).sqrt()
+                * (std::f64::consts::TAU * uniform()).cos();
+            (skew * normal).exp()
+        })
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let mut rows: Vec<usize> =
+        weights.iter().map(|weight| (weight / total * routes as f64) as usize).collect();
+    let assigned: usize = rows.iter().sum();
+    rows[0] += routes - assigned;
+    Ok(rows)
+}
 
 #[derive(Clone, Copy)]
 struct Case {
@@ -19,31 +73,43 @@ struct Case {
     k: usize,
 }
 
-const CASES: &[Case] = &[
-    Case {
-        name: "gate-up",
-        n: 2 * INTERMEDIATE,
-        k: HIDDEN,
-    },
-    Case { name: "down", n: HIDDEN, k: INTERMEDIATE },
-];
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let driver = Driver::initialize()?;
     let device = driver.devices()?.into_iter().next().ok_or(mircuda::Error::InvalidLaunch)?;
     let context = driver.create_context(device)?;
     let stream = context.create_stream()?;
     let pool = context.default_memory_pool()?;
-    let row_count = TOKENS * SELECTED / EXPERTS;
-    let rows = vec![u32::try_from(row_count)?; EXPERTS];
-    let offsets = (0..EXPERTS)
-        .map(|expert| u32::try_from(expert * row_count))
+    let shape = Shape::from_env()?;
+    let counts = expert_rows(shape)?;
+    let mut offsets = Vec::with_capacity(counts.len());
+    let mut offset = 0;
+    for &count in &counts {
+        offsets.push(u32::try_from(offset)?);
+        offset += count;
+    }
+    let rows = counts
+        .iter()
+        .map(|&count| u32::try_from(count))
         .collect::<Result<Vec<_>, _>>()?;
+    let max_rows = counts.iter().copied().max().unwrap_or(0);
     let rows = upload(&context, &stream, &pool, &rows)?;
     let offsets = upload(&context, &stream, &pool, &offsets)?;
     let mut stdout = io::stdout().lock();
-    for case in CASES {
-        run(&context, &stream, &pool, &rows, &offsets, *case, &mut stdout)?;
+    writeln!(stdout, "experts {} rows {} (largest {max_rows})", shape.experts, offset)?;
+    let cases = [
+        Case {
+            name: "gate-up",
+            n: 2 * shape.intermediate,
+            k: shape.hidden,
+        },
+        Case {
+            name: "down",
+            n: shape.hidden,
+            k: shape.intermediate,
+        },
+    ];
+    for case in cases {
+        run(&context, &stream, &pool, (&rows, &offsets), shape, case, &mut stdout)?;
     }
     Ok(())
 }
@@ -52,19 +118,19 @@ fn run(
     context: &Context,
     stream: &Stream,
     pool: &MemoryPool,
-    rows: &DeviceBuffer<u32>,
-    offsets: &DeviceBuffer<u32>,
+    (rows, offsets): (&DeviceBuffer<u32>, &DeviceBuffer<u32>),
+    shape: Shape,
     case: Case,
     stdout: &mut impl Write,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let routes = TOKENS * SELECTED;
+    let routes = shape.tokens * shape.selected;
     let mut plan = VariableGroupedBf16Plan::new(
         context,
         stream,
-        VariableGroupedBf16Spec::new(EXPERTS, TOKENS, case.n, case.k, routes)?,
+        VariableGroupedBf16Spec::new(shape.experts, shape.tokens, case.n, case.k, routes)?,
     )?;
     let input = pool.allocate::<bf16>(stream, routes * case.k)?;
-    let weights = pool.allocate::<bf16>(stream, EXPERTS * case.n * case.k)?;
+    let weights = pool.allocate::<bf16>(stream, shape.experts * case.n * case.k)?;
     let mut output = pool.allocate::<bf16>(stream, routes * case.n)?;
     plan.execute(stream, &input, &weights, rows, offsets, &mut output, 0.0)?;
     stream.synchronize()?;
@@ -77,7 +143,13 @@ fn run(
     completed.record(stream)?;
     completed.synchronize()?;
     let elapsed = started.elapsed_ms(&completed)? / f32::from(CYCLES);
-    writeln!(stdout, "{}: {elapsed:.3} ms", case.name)?;
+    let bytes = (shape.experts * case.n * case.k + routes * (case.n + case.k)) * 2;
+    let bandwidth = f64::from(u32::try_from(bytes / 1_000)?) * 1e3 / f64::from(elapsed) / 1e6;
+    writeln!(
+        stdout,
+        "{}: {elapsed:.3} ms, {bandwidth:.0} GB/s of weights and rows",
+        case.name
+    )?;
     Ok(())
 }
 

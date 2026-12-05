@@ -31,12 +31,20 @@ template <>
 struct Kernel<Short> {
   using Threadblock = cutlass::gemm::GemmShape<16, 128, 32>;
   using Warp = cutlass::gemm::GemmShape<16, 64, 32>;
+  static constexpr int Stages = 4;
 };
 
+// Prefill-sized groups read every expert's weights once per tile row, so
+// the product runs near the memory bandwidth: 64-deep tiles in four stages
+// keep more of it in flight than 128x128x32 in three (Kimi Linear's 256
+// experts at 2,096 tokens: 17.5 ms against 20.4 ms per layer on GB10), and
+// 64 columns keep compute-bound groups ahead as well (GPT-OSS-20B at 8,192
+// tokens: 27.1 ms against 33.1 ms).
 template <>
 struct Kernel<Bulk> {
-  using Threadblock = cutlass::gemm::GemmShape<128, 128, 32>;
-  using Warp = cutlass::gemm::GemmShape<64, 64, 32>;
+  using Threadblock = cutlass::gemm::GemmShape<128, 64, 64>;
+  using Warp = cutlass::gemm::GemmShape<64, 32, 64>;
+  static constexpr int Stages = 4;
 };
 
 template <int Kind>
@@ -48,7 +56,7 @@ struct Grouped {
       cutlass::arch::Sm80, typename Kernel<Kind>::Threadblock,
       typename Kernel<Kind>::Warp, cutlass::gemm::GemmShape<16, 8, 16>,
       Epilogue, cutlass::gemm::threadblock::GemmBatchedIdentityThreadblockSwizzle,
-      Kind == Bulk ? 3 : 4,
+      Kernel<Kind>::Stages,
       cutlass::gemm::kernel::GroupScheduleMode::kDeviceOnly>::GemmKernel;
   using Gemm = cutlass::gemm::device::GemmGrouped<GemmKernel>;
 };
