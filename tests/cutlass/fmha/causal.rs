@@ -13,7 +13,7 @@ fn causal_paged_prefill_includes_its_diagonal_for_all_head_sizes() -> mircuda::R
     const QUERY_HEADS: usize = 12;
     const KV_HEADS: usize = 2;
     let (context, stream, pool) = environment()?;
-    for head_dim in [64, 128, 256] {
+    for head_dim in [64, 128, 192, 256] {
         for query_lengths in [[2_usize, 3], [17, 20]] {
             let context_lengths = [17_usize, 20];
             let total_query = query_lengths.iter().sum();

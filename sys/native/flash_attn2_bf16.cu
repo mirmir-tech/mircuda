@@ -121,6 +121,15 @@ int launch(
         page_block_size, query_heads, kv_heads, window_size_left, causal, scale,
         stream);
   }
+  if (head_dim == 192) {
+    return launch_typed<192>(
+        query, key_pages, value_pages, output, query_starts, token_counts,
+        context_starts, block_table, softmax_lse, output_accum,
+        softmax_lse_accum, num_splits, total_query_tokens,
+        max_query_tokens, max_context_tokens, batch_size, max_blocks,
+        page_block_size, query_heads, kv_heads, window_size_left, causal, scale,
+        stream);
+  }
   if (head_dim == 128) {
     return launch_typed<128>(
         query, key_pages, value_pages, output, query_starts, token_counts,
@@ -170,7 +179,8 @@ int execute_paged(
       page_block_size % 16 != 0 || query_heads <= 0 || kv_heads <= 0 ||
       query_heads % kv_heads != 0 || window_size_left < -1 ||
       (!causal && window_size_left >= 0) ||
-      (head_dim != 64 && head_dim != 128 && head_dim != 256)) {
+      (head_dim != 64 && head_dim != 128 && head_dim != 192 &&
+       head_dim != 256)) {
     return -1;
   }
   return mircuda::flash_attn2::launch(

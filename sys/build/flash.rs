@@ -8,12 +8,14 @@ use std::{
 
 use super::sources::flash_attn_dir;
 
-const SPECIALIZATIONS: [&str; 6] = [
+const SPECIALIZATIONS: [&str; 8] = [
     "flash_fwd_split_hdim64_bf16_causal_sm80.cu",
     "flash_fwd_split_hdim128_bf16_causal_sm80.cu",
+    "flash_fwd_split_hdim192_bf16_causal_sm80.cu",
     "flash_fwd_split_hdim256_bf16_causal_sm80.cu",
     "flash_fwd_split_hdim64_bf16_sm80.cu",
     "flash_fwd_split_hdim128_bf16_sm80.cu",
+    "flash_fwd_split_hdim192_bf16_sm80.cu",
     "flash_fwd_split_hdim256_bf16_sm80.cu",
 ];
 

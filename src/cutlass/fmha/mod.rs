@@ -51,7 +51,7 @@ impl FmhaBf16Spec {
             || kv_heads == 0
             || !query_heads.is_multiple_of(kv_heads)
             || head_dim != value_head_dim
-            || !matches!(head_dim, 64 | 128 | 256 | 512)
+            || !matches!(head_dim, 64 | 128 | 192 | 256 | 512)
         {
             return Err(Error::InvalidMatmulShape);
         }
@@ -174,6 +174,10 @@ impl FmhaBf16Plan {
         context_tokens: usize,
         scale: f32,
     ) -> Result<()> {
+        // The fixed kernel has no 192-wide build; such heads run paged.
+        if self.spec.head_dim == 192 {
+            return Err(Error::InvalidMatmulShape);
+        }
         let FixedPages { key_pages, value_pages, first_page_token } = pages;
         let key_row = self.spec.kv_heads * self.spec.head_dim;
         let value_row = self.spec.kv_heads * self.spec.value_head_dim;
