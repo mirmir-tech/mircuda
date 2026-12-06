@@ -1,5 +1,33 @@
-use super::{FmhaBf16Plan, FmhaCausalWindow};
-use crate::{DeviceBuffer, DeviceElement, Result, Stream, bf16};
+use std::num::NonZeroUsize;
+
+use super::FmhaBf16Plan;
+use crate::{DeviceBuffer, DeviceElement, Error, Result, Stream, bf16};
+
+/// Causal K/V visibility used by paged fused attention.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum FmhaCausalWindow {
+    /// Every causal key before and including the query is visible.
+    Full,
+    /// At most this many causal keys, including the current position, are visible.
+    Sliding(NonZeroUsize),
+}
+
+impl FmhaCausalWindow {
+    /// Creates a non-empty sliding causal window measured in visible tokens.
+    pub const fn sliding(tokens: usize) -> Result<Self> {
+        match NonZeroUsize::new(tokens) {
+            Some(tokens) => Ok(Self::Sliding(tokens)),
+            None => Err(Error::InvalidMatmulShape),
+        }
+    }
+
+    const fn left_tokens(self) -> Option<usize> {
+        match self {
+            Self::Full => None,
+            Self::Sliding(tokens) => Some(tokens.get() - 1),
+        }
+    }
+}
 
 impl FmhaBf16Plan {
     /// Enqueues split-KV full or sliding causal `FlashAttention` 2 over paged

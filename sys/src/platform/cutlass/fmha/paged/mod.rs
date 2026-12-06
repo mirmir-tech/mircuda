@@ -189,6 +189,7 @@ fn validate(
     let valid = batch_size > 0
         && total_query_tokens >= max_query_tokens
         && max_query_tokens > 0
+        && max_context_tokens > 0
         && page_block_size > 0
         && page_block_size.is_multiple_of(16)
         && max_blocks > 0
@@ -198,12 +199,16 @@ fn validate(
         && key_pages.bytes() >= page_bytes
         && key_pages.bytes().is_multiple_of(page_bytes)
         && value_pages.bytes() == key_pages.bytes()
-        && query_starts.bytes() >= (batch_size + 1).saturating_mul(4)
-        && context_starts.bytes() >= (batch_size + 1).saturating_mul(4)
-        && token_counts.bytes() >= batch_size.saturating_mul(4)
-        && block_table.bytes() >= batch_size.saturating_mul(max_blocks).saturating_mul(4)
+        && query_starts.bytes() >= (batch_size + 1).saturating_mul(size_of::<u32>())
+        && context_starts.bytes() >= (batch_size + 1).saturating_mul(size_of::<u32>())
+        && token_counts.bytes() >= batch_size.saturating_mul(size_of::<u32>())
+        && block_table.bytes()
+            >= batch_size.saturating_mul(max_blocks).saturating_mul(size_of::<u32>())
+        && softmax_lse.pointer().is_multiple_of(align_of::<f32>() as u64)
         && softmax_lse.bytes()
-            >= total_query_tokens.saturating_mul(plan.spec.query_heads).saturating_mul(4);
+            >= total_query_tokens
+                .saturating_mul(plan.spec.query_heads)
+                .saturating_mul(size_of::<f32>());
     if valid {
         Ok(())
     } else {

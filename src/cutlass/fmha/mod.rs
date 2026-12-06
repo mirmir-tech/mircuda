@@ -1,34 +1,14 @@
-use std::num::NonZeroUsize;
-
 use crate::{Context, DeviceBuffer, Error, Result, Stream, bf16};
 
 mod paged;
 
-/// Causal K/V visibility used by paged fused attention.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum FmhaCausalWindow {
-    /// Every causal key before and including the query is visible.
-    Full,
-    /// At most this many causal keys, including the current position, are visible.
-    Sliding(NonZeroUsize),
-}
+pub use paged::FmhaCausalWindow;
 
-impl FmhaCausalWindow {
-    /// Creates a non-empty sliding causal window measured in visible tokens.
-    pub const fn sliding(tokens: usize) -> Result<Self> {
-        match NonZeroUsize::new(tokens) {
-            Some(tokens) => Ok(Self::Sliding(tokens)),
-            None => Err(Error::InvalidMatmulShape),
-        }
-    }
-
-    pub(super) const fn left_tokens(self) -> Option<usize> {
-        match self {
-            Self::Full => None,
-            Self::Sliding(tokens) => Some(tokens.get() - 1),
-        }
-    }
-}
+const HEAD_DIM_64: usize = 64;
+const HEAD_DIM_128: usize = 128;
+const HEAD_DIM_192: usize = 192;
+const HEAD_DIM_256: usize = 256;
+const HEAD_DIM_512: usize = 512;
 
 /// Head geometry supported by the BF16 CUTLASS fused-attention plan.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -51,7 +31,10 @@ impl FmhaBf16Spec {
             || kv_heads == 0
             || !query_heads.is_multiple_of(kv_heads)
             || head_dim != value_head_dim
-            || !matches!(head_dim, 64 | 128 | 192 | 256 | 512)
+            || !matches!(
+                head_dim,
+                HEAD_DIM_64 | HEAD_DIM_128 | HEAD_DIM_192 | HEAD_DIM_256 | HEAD_DIM_512
+            )
         {
             return Err(Error::InvalidMatmulShape);
         }
@@ -175,7 +158,7 @@ impl FmhaBf16Plan {
         scale: f32,
     ) -> Result<()> {
         // The fixed kernel has no 192-wide build; such heads run paged.
-        if self.spec.head_dim == 192 {
+        if self.spec.head_dim == HEAD_DIM_192 {
             return Err(Error::InvalidMatmulShape);
         }
         let FixedPages { key_pages, value_pages, first_page_token } = pages;

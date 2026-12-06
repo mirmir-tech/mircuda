@@ -13,6 +13,12 @@ mod validation;
 
 use validation::{check, validate, validate_varlen};
 
+const HEAD_DIM_64: usize = 64;
+const HEAD_DIM_128: usize = 128;
+const HEAD_DIM_192: usize = 192;
+const HEAD_DIM_256: usize = 256;
+const HEAD_DIM_512: usize = 512;
+
 unsafe extern "C" {
     fn mircuda_fmha_bf16_execute(
         query: *const c_void,
@@ -75,7 +81,10 @@ impl Context {
             || spec.kv_heads == 0
             || !spec.query_heads.is_multiple_of(spec.kv_heads)
             || spec.head_dim != spec.value_head_dim
-            || !matches!(spec.head_dim, 64 | 128 | 192 | 256 | 512)
+            || !matches!(
+                spec.head_dim,
+                HEAD_DIM_64 | HEAD_DIM_128 | HEAD_DIM_192 | HEAD_DIM_256 | HEAD_DIM_512
+            )
         {
             return Err(Error::InvalidMatmulBuffer);
         }

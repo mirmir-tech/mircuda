@@ -15,6 +15,9 @@ pub const DENSE_VECTOR_MAX_COLUMNS: usize = i32::MAX as usize - 255;
 pub const DENSE_VECTOR_MAX_TOKENS: usize = 16;
 /// Waves of one block per SM that a split-K grid aims to fill.
 const SPLIT_K_TARGET_WAVES: u32 = 2;
+const INPUT_OPERAND: &str = "input";
+const WEIGHT_OPERAND: &str = "weight";
+const OUTPUT_OPERAND: &str = "output";
 
 /// Fixed geometry and kernel for
 /// `output[T,N] = alpha * input[T,K] * weight[N,K]^T + beta * output[T,N]`,
@@ -199,11 +202,16 @@ impl<T: DenseMatmulElement> DenseVectorPlan<T> {
         beta: f32,
     ) -> Result<()> {
         let tokens = self.spec.tokens;
-        validate_len("input", tokens * self.spec.k, input.len())?;
-        validate_len("weight", self.spec.n * self.spec.k, weight.len())?;
-        validate_len("output", tokens * self.spec.n, output.len())?;
+        let expected_input = tokens.checked_mul(self.spec.k).ok_or(Error::InvalidMatmulShape)?;
+        let expected_weight =
+            self.spec.n.checked_mul(self.spec.k).ok_or(Error::InvalidMatmulShape)?;
+        let expected_output = tokens.checked_mul(self.spec.n).ok_or(Error::InvalidMatmulShape)?;
+        validate_len(INPUT_OPERAND, expected_input, input.len())?;
+        validate_len(WEIGHT_OPERAND, expected_weight, weight.len())?;
+        validate_len(OUTPUT_OPERAND, expected_output, output.len())?;
         let (kernel, alignment) = (self.spec.kernel, self.spec.kernel.operand_alignment());
-        for (operand, buffer) in [("input", &input.native), ("weight", &weight.native)] {
+        for (operand, buffer) in [(INPUT_OPERAND, &input.native), (WEIGHT_OPERAND, &weight.native)]
+        {
             if !buffer.is_aligned(alignment) {
                 return Err(Error::MisalignedOperand { operand, alignment, kernel });
             }

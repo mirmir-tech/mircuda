@@ -5,6 +5,11 @@ use mircuda::{
     VariableGroupedBf16Spec, bf16,
 };
 
+const DEFAULT_EXPERTS: usize = 32;
+const DEFAULT_TOKENS: usize = 8_192;
+const DEFAULT_SELECTED: usize = 4;
+const DEFAULT_HIDDEN: usize = 2_880;
+const DEFAULT_INTERMEDIATE: usize = 2_880;
 const CYCLES: u16 = 4;
 
 /// The routed experts' geometry: GPT-OSS-20B by default, or the
@@ -24,11 +29,11 @@ impl Shape {
             Ok(std::env::var(name).map_or(Ok(default), |value| value.parse())?)
         };
         Ok(Self {
-            experts: var("EXPERTS", 32)?,
-            tokens: var("TOKENS", 8_192)?,
-            selected: var("SELECTED", 4)?,
-            hidden: var("HIDDEN", 2_880)?,
-            intermediate: var("INTERMEDIATE", 2_880)?,
+            experts: var("EXPERTS", DEFAULT_EXPERTS)?,
+            tokens: var("TOKENS", DEFAULT_TOKENS)?,
+            selected: var("SELECTED", DEFAULT_SELECTED)?,
+            hidden: var("HIDDEN", DEFAULT_HIDDEN)?,
+            intermediate: var("INTERMEDIATE", DEFAULT_INTERMEDIATE)?,
         })
     }
 }
@@ -39,6 +44,9 @@ impl Shape {
 // Benchmark row counts: far below 2^52, never negative.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn expert_rows(shape: Shape) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+    if shape.experts == 0 {
+        return Err("EXPERTS must be positive".into());
+    }
     let routes = shape.tokens * shape.selected;
     let Ok(skew) = std::env::var("SKEW") else {
         return Ok(vec![routes / shape.experts; shape.experts]);
