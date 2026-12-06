@@ -21,6 +21,7 @@ unsafe extern "C" {
         k: i32,
         kernel: i32,
         splits: i32,
+        tokens: i32,
         stream: *mut c_void,
         output: *mut *mut c_void,
     ) -> i32;
@@ -42,7 +43,8 @@ unsafe extern "C" {
 pub enum DenseVectorKernel {
     /// Each block reduces 32 rows, four per warp, across the whole input; any `k`.
     RowGroups,
-    /// Each block reduces one row, its warps splitting the input; `k % 8 == 0`.
+    /// Each block reduces one row, its warps splitting the input, for up to
+    /// 16 input rows at once; `k % 8 == 0`.
     BlockPerRow,
     /// `splits` blocks per row each reduce a balanced slice of the input into
     /// an FP32 partial in plan-owned workspace; the last block of a row sums
@@ -59,6 +61,9 @@ pub struct DenseVectorSpec {
     pub k: usize,
     pub data_type: DenseMatmulDataType,
     pub kernel: DenseVectorKernel,
+    /// Input rows multiplied by each weight row; more than one only for
+    /// [`DenseVectorKernel::BlockPerRow`].
+    pub tokens: usize,
 }
 
 impl DenseVectorKernel {
@@ -117,6 +122,7 @@ impl Context {
                 i32::try_from(spec.k)?,
                 kernel,
                 splits,
+                i32::try_from(spec.tokens)?,
                 stream.inner.cu_stream().cast(),
                 &raw mut raw,
             )
@@ -203,10 +209,11 @@ fn validate_sizes(
     output: &DeviceBuffer,
 ) -> Result<()> {
     let bytes = size_of::<u16>();
-    let valid = spec.k.checked_mul(bytes) == Some(input.bytes())
+    let rows = |width: usize| width.checked_mul(spec.tokens)?.checked_mul(bytes);
+    let valid = rows(spec.k) == Some(input.bytes())
         && spec.n.checked_mul(spec.k).and_then(|size| size.checked_mul(bytes))
             == Some(weight.bytes())
-        && spec.n.checked_mul(bytes) == Some(output.bytes());
+        && rows(spec.n) == Some(output.bytes());
     if valid {
         Ok(())
     } else {
