@@ -2,7 +2,7 @@
 //! including sequences with more queries than keys, and each row's
 //! log-sum-exp lands at `[head, row]`.
 
-use mircuda::{FmhaBf16Plan, FmhaBf16Spec, bf16};
+use mircuda::{FmhaBf16Plan, FmhaBf16Spec, FmhaPagedMask, bf16};
 
 use super::super::{
     HEAD_DIM, KV_HEADS, QUERY_HEADS, bytes, copy_device, environment, read_device, values,
@@ -37,10 +37,25 @@ fn paged_varlen_fmha_attends_every_key_unmasked() -> mircuda::Result<()> {
         FmhaBf16Spec::new(QUERY_HEADS, KV_HEADS, HEAD_DIM, HEAD_DIM)?,
     )?;
     let scale = 128.0_f32.sqrt().recip();
-    plan.execute_paged_varlen_unmasked(
-        &stream, &query_device, &key_pages, &value_pages, &mut actual, &query_starts,
-        &token_counts, &context_starts, &block_table, &mut lse, 2, total_queries, 20, 37, 3,
-        PAGE_SIZE, scale,
+    plan.execute_paged_varlen_masked(
+        &stream,
+        &query_device,
+        &key_pages,
+        &value_pages,
+        &mut actual,
+        &query_starts,
+        &token_counts,
+        &context_starts,
+        &block_table,
+        &mut lse,
+        2,
+        total_queries,
+        20,
+        37,
+        3,
+        PAGE_SIZE,
+        FmhaPagedMask::Unmasked,
+        scale,
     )?;
     let actual = read_device(&context, &stream, &actual)?;
     let lse = read_device(&context, &stream, &lse)?;

@@ -1,8 +1,13 @@
-use std::io::{self, Write};
+use std::{
+    env,
+    error::Error as StdError,
+    f64::consts::TAU,
+    io::{self, Write},
+};
 
 use mircuda::{
-    Context, DeviceBuffer, Driver, MemoryPool, Stream, VariableGroupedBf16Plan,
-    VariableGroupedBf16Spec, bf16,
+    Context, DeviceBuffer, DeviceElement, Driver, Error, MemoryPool, Result as CudaResult, Stream,
+    VariableGroupedBf16Plan, VariableGroupedBf16Spec, bf16,
 };
 
 const DEFAULT_EXPERTS: usize = 32;
@@ -24,9 +29,9 @@ struct Shape {
 }
 
 impl Shape {
-    fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        let var = |name: &str, default: usize| -> Result<usize, Box<dyn std::error::Error>> {
-            Ok(std::env::var(name).map_or(Ok(default), |value| value.parse())?)
+    fn from_env() -> Result<Self, Box<dyn StdError>> {
+        let var = |name: &str, default: usize| -> Result<usize, Box<dyn StdError>> {
+            Ok(env::var(name).map_or(Ok(default), |value| value.parse())?)
         };
         Ok(Self {
             experts: var("EXPERTS", DEFAULT_EXPERTS)?,
@@ -43,12 +48,12 @@ impl Shape {
 /// spreads a prompt's tokens unevenly.
 // Benchmark row counts: far below 2^52, never negative.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn expert_rows(shape: Shape) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+fn expert_rows(shape: Shape) -> Result<Vec<usize>, Box<dyn StdError>> {
     if shape.experts == 0 {
         return Err("EXPERTS must be positive".into());
     }
     let routes = shape.tokens * shape.selected;
-    let Ok(skew) = std::env::var("SKEW") else {
+    let Ok(skew) = env::var("SKEW") else {
         return Ok(vec![routes / shape.experts; shape.experts]);
     };
     let skew: f64 = skew.parse()?;
@@ -61,8 +66,7 @@ fn expert_rows(shape: Shape) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
     };
     let weights: Vec<f64> = (0..shape.experts)
         .map(|_| {
-            let normal = (-2.0 * uniform().max(1e-12).ln()).sqrt()
-                * (std::f64::consts::TAU * uniform()).cos();
+            let normal = (-2.0 * uniform().max(1e-12).ln()).sqrt() * (TAU * uniform()).cos();
             (skew * normal).exp()
         })
         .collect();
@@ -81,9 +85,9 @@ struct Case {
     k: usize,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn StdError>> {
     let driver = Driver::initialize()?;
-    let device = driver.devices()?.into_iter().next().ok_or(mircuda::Error::InvalidLaunch)?;
+    let device = driver.devices()?.into_iter().next().ok_or(Error::InvalidLaunch)?;
     let context = driver.create_context(device)?;
     let stream = context.create_stream()?;
     let pool = context.default_memory_pool()?;
@@ -130,7 +134,7 @@ fn run(
     shape: Shape,
     case: Case,
     stdout: &mut impl Write,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn StdError>> {
     let routes = shape.tokens * shape.selected;
     let mut plan = VariableGroupedBf16Plan::new(
         context,
@@ -161,12 +165,12 @@ fn run(
     Ok(())
 }
 
-fn upload<T: mircuda::DeviceElement + Copy>(
+fn upload<T: DeviceElement + Copy>(
     context: &Context,
     stream: &Stream,
     pool: &MemoryPool,
     values: &[T],
-) -> mircuda::Result<DeviceBuffer<T>> {
+) -> CudaResult<DeviceBuffer<T>> {
     let mut host = context.allocate_pinned(values.len())?;
     host.copy_from_slice(values)?;
     let mut device = pool.allocate(stream, values.len())?;

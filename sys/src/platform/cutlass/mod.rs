@@ -12,7 +12,7 @@ pub use dense::{
     DenseMatmulDataType, DenseMatmulPlan, DenseMatmulSpec, DenseVectorKernel, DenseVectorPlan,
     DenseVectorSpec,
 };
-pub use fmha::{FmhaBf16Plan, FmhaBf16Spec};
+pub use fmha::{FmhaBf16Plan, FmhaBf16Spec, FmhaPagedMask};
 pub use fp4::{
     BlockScaledFp4Plan, BlockScaledFp4Spec, BlockScaledFp4VectorPlan, BlockScaledFp4VectorSpec,
 };

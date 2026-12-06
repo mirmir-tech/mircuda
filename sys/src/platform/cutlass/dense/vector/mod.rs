@@ -1,4 +1,9 @@
-use std::{ffi::c_void, num::NonZeroU16, ptr::NonNull, sync::Arc};
+use std::{
+    ffi::c_void,
+    num::NonZeroU16,
+    ptr::{self, NonNull},
+    sync::Arc,
+};
 
 use cudarc::driver::CudaStream;
 
@@ -112,7 +117,7 @@ impl Context {
             return Err(Error::ContextMismatch);
         }
         self.inner.bind_to_thread()?;
-        let mut raw = std::ptr::null_mut();
+        let mut raw = ptr::null_mut();
         let (kernel, splits) = spec.kernel.native();
         // SAFETY: output is writable and dimensions are checked by the safe caller.
         let status = unsafe {

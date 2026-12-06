@@ -29,12 +29,12 @@ pub use cutlass::{
     BlockScaledMxFp8Plan, BlockScaledMxFp8Spec, BlockwiseFp8VectorPlan, BlockwiseFp8VectorSpec,
     DENSE_VECTOR_MAX_COLUMNS, DENSE_VECTOR_MAX_TOKENS, DenseMatmulElement, DenseMatmulOutput,
     DenseMatmulPlan, DenseMatmulSpec, DenseVectorKernel, DenseVectorPlan, DenseVectorSpec,
-    FmhaBf16Plan, FmhaBf16Spec, FmhaCausalWindow, IndexedGroupedFp4Plan, IndexedGroupedFp4Spec,
-    PaddedAttentionElement, PaddedAttentionPlan, PairedVariableGroupedFp4Launch,
-    PairedVariableGroupedFp4Plan, ScaledFp8Plan, ScaledFp8Scale, ScaledFp8Spec, ScaledFp8Tile,
-    ScaledFp8WeightScale, VariableGroupedBf16Plan, VariableGroupedBf16Spec,
-    VariableGroupedFp4Metadata, VariableGroupedFp4Operands, VariableGroupedFp4Plan,
-    VariableGroupedFp4Spec,
+    FmhaBf16Plan, FmhaBf16Spec, FmhaCausalWindow, FmhaPagedMask, IndexedGroupedFp4Plan,
+    IndexedGroupedFp4Spec, PaddedAttentionElement, PaddedAttentionPlan,
+    PairedVariableGroupedFp4Launch, PairedVariableGroupedFp4Plan, ScaledFp8Plan, ScaledFp8Scale,
+    ScaledFp8Spec, ScaledFp8Tile, ScaledFp8WeightScale, VariableGroupedBf16Plan,
+    VariableGroupedBf16Spec, VariableGroupedFp4Metadata, VariableGroupedFp4Operands,
+    VariableGroupedFp4Plan, VariableGroupedFp4Spec,
 };
 pub use driver::{Context, Device, DeviceInfo, Driver, Stream};
 pub use error::{Error, Result};

@@ -1,4 +1,4 @@
-use std::{ffi::c_void, sync::Arc};
+use std::{ffi::c_void, ptr, sync::Arc};
 
 use cudarc::driver::CudaStream;
 
@@ -11,6 +11,7 @@ use crate::{Error, Result};
 mod paged;
 mod validation;
 
+pub use paged::FmhaPagedMask;
 use validation::{check, validate, validate_varlen};
 
 const HEAD_DIM_64: usize = 64;
@@ -98,7 +99,7 @@ impl FmhaBf16Spec {
     /// one value row per query head.
     #[must_use]
     pub const fn accumulates_output(self) -> bool {
-        self.value_head_dim > 256
+        self.value_head_dim > HEAD_DIM_256
     }
 }
 
@@ -155,7 +156,7 @@ impl FmhaBf16Plan {
                 key_pointer as *const c_void,
                 value_pointer as *const c_void,
                 output.pointer() as *mut c_void,
-                accumulator.map_or(std::ptr::null_mut(), |buffer| buffer.pointer() as *mut c_void),
+                accumulator.map_or(ptr::null_mut(), |buffer| buffer.pointer() as *mut c_void),
                 i32::try_from(query_tokens)?,
                 i32::try_from(context_tokens)?,
                 i32::try_from(self.spec.query_heads)?,

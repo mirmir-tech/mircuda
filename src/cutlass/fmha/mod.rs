@@ -1,14 +1,15 @@
 use crate::{Context, DeviceBuffer, Error, Result, Stream, bf16};
 
+mod mask;
 mod paged;
 
-pub use paged::FmhaCausalWindow;
+pub use mask::{FmhaCausalWindow, FmhaPagedMask};
 
 const HEAD_DIM_64: usize = 64;
 const HEAD_DIM_128: usize = 128;
 const HEAD_DIM_192: usize = 192;
 const HEAD_DIM_256: usize = 256;
-const HEAD_DIM_512: usize = 512;
+pub(super) const HEAD_DIM_512: usize = 512;
 
 /// Head geometry supported by the BF16 CUTLASS fused-attention plan.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -62,7 +63,7 @@ impl FmhaBf16Spec {
     /// `query_tokens` needs; heads wider than 256 accumulate outside registers.
     #[must_use]
     pub const fn accumulator_elements(self, query_tokens: usize) -> usize {
-        if self.value_head_dim > 256 {
+        if self.value_head_dim > HEAD_DIM_256 {
             query_tokens * self.query_heads * self.value_head_dim
         } else {
             0
