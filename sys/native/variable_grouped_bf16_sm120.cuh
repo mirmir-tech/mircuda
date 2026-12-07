@@ -36,10 +36,9 @@ struct Kernel<Short> {
 
 // Prefill-sized groups read every expert's weights once per tile row, so
 // the product runs near the memory bandwidth: 64-deep tiles in four stages
-// keep more of it in flight than 128x128x32 in three (Kimi Linear's 256
-// experts at 2,096 tokens: 17.5 ms against 20.4 ms per layer on GB10), and
-// 64 columns keep compute-bound groups ahead as well (GPT-OSS-20B at 8,192
-// tokens: 27.1 ms against 33.1 ms).
+// keep more of it in flight than 128x128x32 in three (256 experts x ~2k
+// tokens: 17.5 ms against 20.4 ms per layer on sm121), and 64 columns keep
+// compute-bound groups ahead as well (8k tokens: 27.1 ms against 33.1 ms).
 template <>
 struct Kernel<Bulk> {
   using Threadblock = cutlass::gemm::GemmShape<128, 64, 64>;
