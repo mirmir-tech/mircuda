@@ -6,6 +6,7 @@ use super::{
 
 mod decode;
 mod split;
+mod unmasked;
 mod window;
 
 const PAGE_SIZE: usize = 16;

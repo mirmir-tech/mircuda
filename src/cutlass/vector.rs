@@ -10,16 +10,24 @@ const BLOCK_PER_ROW_DEFAULT_OUTPUTS: usize = 512;
 /// The widest accepted input: a kernel's column loop steps at most 256 past
 /// its last column, which then stays an `i32`.
 pub const DENSE_VECTOR_MAX_COLUMNS: usize = i32::MAX as usize - 255;
+/// The most input rows one [`DenseVectorKernel::BlockPerRow`] plan multiplies
+/// by each weight row, which it reads once for all of them.
+pub const DENSE_VECTOR_MAX_TOKENS: usize = 16;
 /// Waves of one block per SM that a split-K grid aims to fill.
 const SPLIT_K_TARGET_WAVES: u32 = 2;
+const INPUT_OPERAND: &str = "input";
+const WEIGHT_OPERAND: &str = "weight";
+const OUTPUT_OPERAND: &str = "output";
 
 /// Fixed geometry and kernel for
-/// `output[N] = alpha * weight[N,K] * input[K] + beta * output[N]`.
+/// `output[T,N] = alpha * input[T,K] * weight[N,K]^T + beta * output[T,N]`,
+/// with `T` input rows (tokens), one unless set by [`Self::with_tokens`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct DenseVectorSpec {
     n: usize,
     k: usize,
     kernel: DenseVectorKernel,
+    tokens: usize,
 }
 
 impl DenseVectorSpec {
@@ -47,7 +55,7 @@ impl DenseVectorSpec {
         } else {
             DenseVectorKernel::RowGroups
         };
-        Ok(Self { n, k, kernel })
+        Ok(Self { n, k, kernel, tokens: 1 })
     }
 
     /// Selects another kernel for the same shape, as a tuner measures them.
@@ -56,10 +64,29 @@ impl DenseVectorSpec {
     /// [`DenseVectorKernel::SplitK`] also needs `splits <= k / 8` and an
     /// `n * splits` grid that CUDA can launch.
     pub const fn with_kernel(self, kernel: DenseVectorKernel) -> Result<Self> {
-        if Self::admits(self.n, self.k, kernel) {
+        if Self::admits(self.n, self.k, kernel) && Self::admits_tokens(kernel, self.tokens) {
             Ok(Self { kernel, ..self })
         } else {
             Err(Error::VectorKernelShape { kernel, n: self.n, k: self.k })
+        }
+    }
+
+    /// Multiplies `tokens` input rows, from one to [`DENSE_VECTOR_MAX_TOKENS`], by
+    /// each weight row; more than one requires
+    /// [`DenseVectorKernel::BlockPerRow`]. Each row's result matches a
+    /// one-token plan of the same kernel bit for bit.
+    pub const fn with_tokens(self, tokens: usize) -> Result<Self> {
+        if Self::admits_tokens(self.kernel, tokens) {
+            Ok(Self { tokens, ..self })
+        } else {
+            Err(Error::InvalidMatmulShape)
+        }
+    }
+
+    const fn admits_tokens(kernel: DenseVectorKernel, tokens: usize) -> bool {
+        match kernel {
+            DenseVectorKernel::BlockPerRow => tokens >= 1 && tokens <= DENSE_VECTOR_MAX_TOKENS,
+            DenseVectorKernel::RowGroups | DenseVectorKernel::SplitK { .. } => tokens == 1,
         }
     }
 
@@ -106,6 +133,12 @@ impl DenseVectorSpec {
         }
     }
 
+    /// Input rows multiplied by each weight row.
+    #[must_use]
+    pub const fn tokens(self) -> usize {
+        self.tokens
+    }
+
     /// Output element count.
     #[must_use]
     pub const fn n(self) -> usize {
@@ -136,6 +169,7 @@ impl<T: DenseMatmulElement> DenseVectorPlan<T> {
             k: spec.k,
             data_type: T::NATIVE_TYPE,
             kernel: spec.kernel,
+            tokens: spec.tokens,
         };
         Ok(Self {
             native: context.native.create_dense_vector_plan(&stream.native, native_spec)?,
@@ -167,11 +201,17 @@ impl<T: DenseMatmulElement> DenseVectorPlan<T> {
         alpha: f32,
         beta: f32,
     ) -> Result<()> {
-        validate_len("input", self.spec.k, input.len())?;
-        validate_len("weight", self.spec.n * self.spec.k, weight.len())?;
-        validate_len("output", self.spec.n, output.len())?;
+        let tokens = self.spec.tokens;
+        let expected_input = tokens.checked_mul(self.spec.k).ok_or(Error::InvalidMatmulShape)?;
+        let expected_weight =
+            self.spec.n.checked_mul(self.spec.k).ok_or(Error::InvalidMatmulShape)?;
+        let expected_output = tokens.checked_mul(self.spec.n).ok_or(Error::InvalidMatmulShape)?;
+        validate_len(INPUT_OPERAND, expected_input, input.len())?;
+        validate_len(WEIGHT_OPERAND, expected_weight, weight.len())?;
+        validate_len(OUTPUT_OPERAND, expected_output, output.len())?;
         let (kernel, alignment) = (self.spec.kernel, self.spec.kernel.operand_alignment());
-        for (operand, buffer) in [("input", &input.native), ("weight", &weight.native)] {
+        for (operand, buffer) in [(INPUT_OPERAND, &input.native), (WEIGHT_OPERAND, &weight.native)]
+        {
             if !buffer.is_aligned(alignment) {
                 return Err(Error::MisalignedOperand { operand, alignment, kernel });
             }

@@ -156,7 +156,9 @@ __global__ void kernel(const Element* input, const Element* weight,
 // One block per row, its warps splitting the input columns (k % 8 == 0). Few
 // output rows (routers) get one block each instead of one 32-row block; the
 // plan's kernel, measured by the caller's tuner, selects it over `kernel`.
-template <typename Element>
+// Each weight vector is read once for all `Tokens` input rows, which run
+// through the same reduction order as a single row.
+template <typename Element, int Tokens>
 __global__ void row_kernel(const Element* input, const Element* weight,
                            Element* output, int n, int k, float alpha,
                            float beta) {
@@ -164,39 +166,60 @@ __global__ void row_kernel(const Element* input, const Element* weight,
   const int warp = threadIdx.x >> 5;
   const int row = blockIdx.x;
   if (row >= n) return;
-  const uint4* in = reinterpret_cast<const uint4*>(input);
   const uint4* weights = reinterpret_cast<const uint4*>(weight + row_offset(row, k));
   const int vectors = k / 8;
-  float sum = 0.0f;
+  float sums[Tokens] = {};
   for (int vector = threadIdx.x; vector < vectors; vector += kWarps * 32) {
-    const uint4 input_bits = in[vector];
     const uint4 weight_bits = weights[vector];
-    const unsigned int inputs[4] = {input_bits.x, input_bits.y, input_bits.z, input_bits.w};
     const unsigned int values[4] = {weight_bits.x, weight_bits.y, weight_bits.z, weight_bits.w};
 #pragma unroll
-    for (int pair = 0; pair < 4; ++pair) {
-      const float2 x = Convert<Element>::pair_bits_to_float(inputs[pair]);
-      const float2 w = Convert<Element>::pair_bits_to_float(values[pair]);
-      sum = fmaf(x.x, w.x, sum);
-      sum = fmaf(x.y, w.y, sum);
+    for (int token = 0; token < Tokens; ++token) {
+      const uint4 input_bits =
+          reinterpret_cast<const uint4*>(input + row_offset(token, k))[vector];
+      const unsigned int inputs[4] = {input_bits.x, input_bits.y, input_bits.z, input_bits.w};
+#pragma unroll
+      for (int pair = 0; pair < 4; ++pair) {
+        const float2 x = Convert<Element>::pair_bits_to_float(inputs[pair]);
+        const float2 w = Convert<Element>::pair_bits_to_float(values[pair]);
+        sums[token] = fmaf(x.x, w.x, sums[token]);
+        sums[token] = fmaf(x.y, w.y, sums[token]);
+      }
     }
   }
-  for (int offset = 16; offset > 0; offset >>= 1) {
-    sum += __shfl_down_sync(0xffffffffu, sum, offset);
+  __shared__ float warps[Tokens][kWarps];
+#pragma unroll
+  for (int token = 0; token < Tokens; ++token) {
+    for (int offset = 16; offset > 0; offset >>= 1) {
+      sums[token] += __shfl_down_sync(0xffffffffu, sums[token], offset);
+    }
+    if (lane == 0) warps[token][warp] = sums[token];
   }
-  __shared__ float warps[kWarps];
-  if (lane == 0) warps[warp] = sum;
   __syncthreads();
-  if (threadIdx.x == 0) {
+  if (threadIdx.x < Tokens) {
     float total = 0.0f;
 #pragma unroll
-    for (int item = 0; item < kWarps; ++item) total += warps[item];
+    for (int item = 0; item < kWarps; ++item) total += warps[threadIdx.x][item];
+    Element* target = output + row_offset(threadIdx.x, n) + row;
     float result = alpha * total;
     if (beta != 0.0f) {
-      result = fmaf(beta, Convert<Element>::to_float(output[row]), result);
+      result = fmaf(beta, Convert<Element>::to_float(*target), result);
     }
-    output[row] = Convert<Element>::from_float(result);
+    *target = Convert<Element>::from_float(result);
   }
+}
+
+// Launches the block-per-row kernel compiled for `plan->tokens` input rows.
+template <typename Element, int Tokens = 1>
+void launch_rows(const Plan* plan, const Element* input, const Element* weight,
+                 Element* output, float alpha, float beta) {
+  if constexpr (Tokens < kMaxTokens) {
+    if (plan->tokens != Tokens) {
+      launch_rows<Element, Tokens + 1>(plan, input, weight, output, alpha, beta);
+      return;
+    }
+  }
+  row_kernel<Element, Tokens><<<plan->n, kWarps * 32, 0, plan->stream>>>(
+      input, weight, output, plan->n, plan->k, alpha, beta);
 }
 
 // Counts one arrived slice: releases this thread's partial and acquires the
@@ -302,8 +325,7 @@ int launch(Plan* plan, const void* input, const void* weight, void* output,
         typed_input, typed_weight, typed_output, plan->n, plan->k,
         plan->splits, counters, partials, alpha, beta);
   } else if (plan->kernel == Kernel::BlockPerRow) {
-    row_kernel<<<plan->n, kWarps * 32, 0, plan->stream>>>(
-        typed_input, typed_weight, typed_output, plan->n, plan->k, alpha, beta);
+    launch_rows(plan, typed_input, typed_weight, typed_output, alpha, beta);
   } else {
     const int blocks = row_blocks(plan->n);
     const int width = (plan->k & 7) == 0 && (address & 15) == 0 ? 8
@@ -316,15 +338,16 @@ int launch(Plan* plan, const void* input, const void* weight, void* output,
   return static_cast<int>(cudaPeekAtLastError());
 }
 
-bool admits(int n, int k, int kernel, int splits) {
+bool admits(int n, int k, int kernel, int splits, int tokens) {
   if (n <= 0 || k <= 0 || k > kMaxColumns) return false;
+  if (tokens < 1 || tokens > kMaxTokens) return false;
   switch (static_cast<Kernel>(kernel)) {
     case Kernel::RowGroups:
-      return splits == 1;
+      return splits == 1 && tokens == 1;
     case Kernel::BlockPerRow:
       return splits == 1 && (k & 7) == 0;
     case Kernel::SplitK:
-      return (k & 7) == 0 && splits >= 1 && splits <= k / 8 &&
+      return tokens == 1 && (k & 7) == 0 && splits >= 1 && splits <= k / 8 &&
              static_cast<long long>(n) * splits <= 0x7fffffffLL;
   }
   return false;
@@ -351,15 +374,16 @@ int prepare(Plan* plan) {
 }  // namespace mircuda::dense_vector
 
 extern "C" int mircuda_dense_vector_create(int data_type, int n, int k,
-                                             int kernel, int splits,
+                                             int kernel, int splits, int tokens,
                                              void* stream, void** output) {
   using namespace mircuda::dense_vector;
   if ((data_type != 0 && data_type != 1) || n <= 0 || k <= 0 ||
-      !admits(n, k, kernel, splits) || stream == nullptr || output == nullptr)
+      !admits(n, k, kernel, splits, tokens) || stream == nullptr ||
+      output == nullptr)
     return -1;
   auto* plan = new (std::nothrow) Plan{data_type, n, k, static_cast<Kernel>(kernel),
-                                       splits, static_cast<cudaStream_t>(stream),
-                                       nullptr, 0};
+                                       splits, tokens,
+                                       static_cast<cudaStream_t>(stream), nullptr, 0};
   if (plan == nullptr) return -2;
   const int status = prepare(plan);
   if (status != 0) {

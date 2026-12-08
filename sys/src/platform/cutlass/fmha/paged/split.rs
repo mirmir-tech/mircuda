@@ -1,6 +1,6 @@
 use std::ffi::c_void;
 
-use super::{FmhaBf16Plan, check, validate};
+use super::{FmhaBf16Plan, UNBOUNDED_WINDOW, check, validate};
 use crate::{
     Error, Result,
     platform::{driver::Stream, memory::DeviceBuffer},
@@ -93,8 +93,8 @@ impl FmhaBf16Plan {
         let dense = batch_size.checked_mul(max_query_tokens) == Some(total_query_tokens);
         if num_splits < 2
             || !dense
-            || output_accum.bytes() < output_elements.saturating_mul(4)
-            || softmax_lse_accum.bytes() < lse_elements.saturating_mul(4)
+            || output_accum.bytes() < output_elements.saturating_mul(size_of::<f32>())
+            || softmax_lse_accum.bytes() < lse_elements.saturating_mul(size_of::<f32>())
         {
             return Err(Error::InvalidMatmulBuffer);
         }
@@ -124,7 +124,7 @@ impl FmhaBf16Plan {
                 i32::try_from(self.spec.query_heads)?,
                 i32::try_from(self.spec.kv_heads)?,
                 i32::try_from(self.spec.head_dim)?,
-                window_size_left.map_or(Ok(-1), i32::try_from)?,
+                window_size_left.map_or(Ok(UNBOUNDED_WINDOW), i32::try_from)?,
                 scale,
                 stream.inner.cu_stream().cast(),
             )

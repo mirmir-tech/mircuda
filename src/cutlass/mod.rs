@@ -10,7 +10,7 @@ mod variable_grouped;
 mod vector;
 
 pub use dense::{DenseMatmulElement, DenseMatmulOutput, DenseMatmulPlan, DenseMatmulSpec};
-pub use fmha::{FmhaBf16Plan, FmhaBf16Spec, FmhaCausalWindow};
+pub use fmha::{FmhaBf16Plan, FmhaBf16Spec, FmhaCausalWindow, FmhaPagedMask};
 pub use fp4::{
     BlockScaledFp4Plan, BlockScaledFp4Spec, BlockScaledFp4VectorPlan, BlockScaledFp4VectorSpec,
 };
@@ -26,4 +26,7 @@ pub use variable_grouped::{
     VariableGroupedBf16Spec, VariableGroupedFp4Metadata, VariableGroupedFp4Operands,
     VariableGroupedFp4Plan, VariableGroupedFp4Spec,
 };
-pub use vector::{DENSE_VECTOR_MAX_COLUMNS, DenseVectorKernel, DenseVectorPlan, DenseVectorSpec};
+pub use vector::{
+    DENSE_VECTOR_MAX_COLUMNS, DENSE_VECTOR_MAX_TOKENS, DenseVectorKernel, DenseVectorPlan,
+    DenseVectorSpec,
+};

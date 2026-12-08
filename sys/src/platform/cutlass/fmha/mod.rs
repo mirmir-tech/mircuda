@@ -1,4 +1,4 @@
-use std::{ffi::c_void, sync::Arc};
+use std::{ffi::c_void, ptr, sync::Arc};
 
 use cudarc::driver::CudaStream;
 
@@ -11,7 +11,14 @@ use crate::{Error, Result};
 mod paged;
 mod validation;
 
+pub use paged::FmhaPagedMask;
 use validation::{check, validate, validate_varlen};
+
+const HEAD_DIM_64: usize = 64;
+const HEAD_DIM_128: usize = 128;
+const HEAD_DIM_192: usize = 192;
+const HEAD_DIM_256: usize = 256;
+const HEAD_DIM_512: usize = 512;
 
 unsafe extern "C" {
     fn mircuda_fmha_bf16_execute(
@@ -75,7 +82,10 @@ impl Context {
             || spec.kv_heads == 0
             || !spec.query_heads.is_multiple_of(spec.kv_heads)
             || spec.head_dim != spec.value_head_dim
-            || !matches!(spec.head_dim, 64 | 128 | 256 | 512)
+            || !matches!(
+                spec.head_dim,
+                HEAD_DIM_64 | HEAD_DIM_128 | HEAD_DIM_192 | HEAD_DIM_256 | HEAD_DIM_512
+            )
         {
             return Err(Error::InvalidMatmulBuffer);
         }
@@ -89,7 +99,7 @@ impl FmhaBf16Spec {
     /// one value row per query head.
     #[must_use]
     pub const fn accumulates_output(self) -> bool {
-        self.value_head_dim > 256
+        self.value_head_dim > HEAD_DIM_256
     }
 }
 
@@ -146,7 +156,7 @@ impl FmhaBf16Plan {
                 key_pointer as *const c_void,
                 value_pointer as *const c_void,
                 output.pointer() as *mut c_void,
-                accumulator.map_or(std::ptr::null_mut(), |buffer| buffer.pointer() as *mut c_void),
+                accumulator.map_or(ptr::null_mut(), |buffer| buffer.pointer() as *mut c_void),
                 i32::try_from(query_tokens)?,
                 i32::try_from(context_tokens)?,
                 i32::try_from(self.spec.query_heads)?,

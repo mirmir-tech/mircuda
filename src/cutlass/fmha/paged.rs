@@ -1,13 +1,9 @@
-use super::{FmhaBf16Plan, FmhaCausalWindow};
-use crate::{DeviceBuffer, DeviceElement, Result, Stream, bf16};
+use super::{FmhaBf16Plan, FmhaCausalWindow, FmhaPagedMask, HEAD_DIM_512};
+use crate::{DeviceBuffer, DeviceElement, Error, Result, Stream, bf16};
 
 impl FmhaBf16Plan {
     /// Enqueues split-KV full or sliding causal `FlashAttention` 2 over paged
     /// K/V and merges partials.
-    ///
-    /// Every sequence must hold `max_query_tokens` queries, so
-    /// `total_query_tokens == batch_size * max_query_tokens`; other batches
-    /// are rejected as invalid buffers.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_paged_varlen_split<T: DeviceElement>(
         &self,
@@ -33,6 +29,9 @@ impl FmhaBf16Plan {
         window: FmhaCausalWindow,
         scale: f32,
     ) -> Result<()> {
+        if self.spec.head_dim == HEAD_DIM_512 {
+            return Err(Error::InvalidMatmulShape);
+        }
         Ok(self.native.execute_paged_varlen_split(
             &stream.native,
             &query.native,
@@ -80,7 +79,7 @@ impl FmhaBf16Plan {
         page_block_size: usize,
         scale: f32,
     ) -> Result<()> {
-        self.execute_paged_varlen_windowed(
+        self.execute_paged_varlen_masked(
             stream,
             query,
             key_pages,
@@ -97,7 +96,7 @@ impl FmhaBf16Plan {
             max_context_tokens,
             max_blocks,
             page_block_size,
-            FmhaCausalWindow::Full,
+            FmhaPagedMask::Causal(FmhaCausalWindow::Full),
             scale,
         )
     }
@@ -125,7 +124,55 @@ impl FmhaBf16Plan {
         window: FmhaCausalWindow,
         scale: f32,
     ) -> Result<()> {
-        Ok(self.native.execute_paged_varlen_windowed(
+        self.execute_paged_varlen_masked(
+            stream,
+            query,
+            key_pages,
+            value_pages,
+            output,
+            query_starts,
+            token_counts,
+            context_starts,
+            block_table,
+            softmax_lse_workspace,
+            batch_size,
+            total_query_tokens,
+            max_query_tokens,
+            max_context_tokens,
+            max_blocks,
+            page_block_size,
+            FmhaPagedMask::Causal(window),
+            scale,
+        )
+    }
+
+    /// Enqueues `FlashAttention` 2 over packed queries and paged K/V using `mask`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_paged_varlen_masked<T: DeviceElement>(
+        &self,
+        stream: &Stream,
+        query: &DeviceBuffer<bf16>,
+        key_pages: &DeviceBuffer<u8>,
+        value_pages: &DeviceBuffer<u8>,
+        output: &mut DeviceBuffer<bf16>,
+        query_starts: &DeviceBuffer<u32>,
+        token_counts: &DeviceBuffer<u32>,
+        context_starts: &DeviceBuffer<u32>,
+        block_table: &DeviceBuffer<u32>,
+        softmax_lse_workspace: &mut DeviceBuffer<T>,
+        batch_size: usize,
+        total_query_tokens: usize,
+        max_query_tokens: usize,
+        max_context_tokens: usize,
+        max_blocks: usize,
+        page_block_size: usize,
+        mask: FmhaPagedMask,
+        scale: f32,
+    ) -> Result<()> {
+        if self.spec.head_dim == HEAD_DIM_512 {
+            return Err(Error::InvalidMatmulShape);
+        }
+        Ok(self.native.execute_paged_varlen_masked(
             &stream.native,
             &query.native,
             &key_pages.native,
@@ -142,7 +189,7 @@ impl FmhaBf16Plan {
             max_context_tokens,
             max_blocks,
             page_block_size,
-            window.left_tokens(),
+            mask.native(),
             scale,
         )?)
     }

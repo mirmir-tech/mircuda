@@ -1,34 +1,15 @@
-use std::num::NonZeroUsize;
-
 use crate::{Context, DeviceBuffer, Error, Result, Stream, bf16};
 
+mod mask;
 mod paged;
 
-/// Causal K/V visibility used by paged fused attention.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum FmhaCausalWindow {
-    /// Every causal key before and including the query is visible.
-    Full,
-    /// At most this many causal keys, including the current position, are visible.
-    Sliding(NonZeroUsize),
-}
+pub use mask::{FmhaCausalWindow, FmhaPagedMask};
 
-impl FmhaCausalWindow {
-    /// Creates a non-empty sliding causal window measured in visible tokens.
-    pub const fn sliding(tokens: usize) -> Result<Self> {
-        match NonZeroUsize::new(tokens) {
-            Some(tokens) => Ok(Self::Sliding(tokens)),
-            None => Err(Error::InvalidMatmulShape),
-        }
-    }
-
-    pub(super) const fn left_tokens(self) -> Option<usize> {
-        match self {
-            Self::Full => None,
-            Self::Sliding(tokens) => Some(tokens.get() - 1),
-        }
-    }
-}
+const HEAD_DIM_64: usize = 64;
+const HEAD_DIM_128: usize = 128;
+const HEAD_DIM_192: usize = 192;
+const HEAD_DIM_256: usize = 256;
+pub(super) const HEAD_DIM_512: usize = 512;
 
 /// Head geometry supported by the BF16 CUTLASS fused-attention plan.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -51,7 +32,10 @@ impl FmhaBf16Spec {
             || kv_heads == 0
             || !query_heads.is_multiple_of(kv_heads)
             || head_dim != value_head_dim
-            || !matches!(head_dim, 64 | 128 | 256 | 512)
+            || !matches!(
+                head_dim,
+                HEAD_DIM_64 | HEAD_DIM_128 | HEAD_DIM_192 | HEAD_DIM_256 | HEAD_DIM_512
+            )
         {
             return Err(Error::InvalidMatmulShape);
         }
@@ -79,7 +63,7 @@ impl FmhaBf16Spec {
     /// `query_tokens` needs; heads wider than 256 accumulate outside registers.
     #[must_use]
     pub const fn accumulator_elements(self, query_tokens: usize) -> usize {
-        if self.value_head_dim > 256 {
+        if self.value_head_dim > HEAD_DIM_256 {
             query_tokens * self.query_heads * self.value_head_dim
         } else {
             0
@@ -174,6 +158,10 @@ impl FmhaBf16Plan {
         context_tokens: usize,
         scale: f32,
     ) -> Result<()> {
+        // The fixed kernel has no 192-wide build; such heads run paged.
+        if self.spec.head_dim == HEAD_DIM_192 {
+            return Err(Error::InvalidMatmulShape);
+        }
         let FixedPages { key_pages, value_pages, first_page_token } = pages;
         let key_row = self.spec.kv_heads * self.spec.head_dim;
         let value_row = self.spec.kv_heads * self.spec.value_head_dim;

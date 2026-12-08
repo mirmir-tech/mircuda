@@ -2,6 +2,12 @@ use super::super::{Context, DeviceBuffer, Stream, unsupported};
 use crate::Result;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FmhaPagedMask {
+    Causal { window_size_left: Option<usize> },
+    Unmasked,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FmhaBf16Spec {
     pub query_heads: usize,
     pub kv_heads: usize,
@@ -52,7 +58,7 @@ impl FmhaBf16Plan {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub const fn execute_paged_varlen(
+    pub const fn execute_paged_varlen_masked(
         &self,
         _stream: &Stream,
         _query: &DeviceBuffer,
@@ -70,31 +76,7 @@ impl FmhaBf16Plan {
         _max_context_tokens: usize,
         _max_blocks: usize,
         _page_block_size: usize,
-        _scale: f32,
-    ) -> Result<()> {
-        Err(unsupported())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub const fn execute_paged_varlen_windowed(
-        &self,
-        _stream: &Stream,
-        _query: &DeviceBuffer,
-        _key_pages: &DeviceBuffer,
-        _value_pages: &DeviceBuffer,
-        _output: &DeviceBuffer,
-        _query_starts: &DeviceBuffer,
-        _token_counts: &DeviceBuffer,
-        _context_starts: &DeviceBuffer,
-        _block_table: &DeviceBuffer,
-        _softmax_lse: &DeviceBuffer,
-        _batch_size: usize,
-        _total_query_tokens: usize,
-        _max_query_tokens: usize,
-        _max_context_tokens: usize,
-        _max_blocks: usize,
-        _page_block_size: usize,
-        _window_size_left: Option<usize>,
+        _mask: FmhaPagedMask,
         _scale: f32,
     ) -> Result<()> {
         Err(unsupported())

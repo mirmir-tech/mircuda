@@ -11,7 +11,8 @@ use crate::Result;
 pub enum DenseVectorKernel {
     /// Each block reduces 32 rows, four per warp, across the whole input; any `k`.
     RowGroups,
-    /// Each block reduces one row, its warps splitting the input; `k % 8 == 0`.
+    /// Each block reduces one row, its warps splitting the input, for up to
+    /// 16 input rows at once; `k % 8 == 0`.
     BlockPerRow,
     /// `splits` blocks per row each reduce a balanced slice of the input into
     /// an FP32 partial in plan-owned workspace; the last block of a row sums
@@ -41,6 +42,9 @@ pub struct DenseVectorSpec {
     pub k: usize,
     pub data_type: DenseMatmulDataType,
     pub kernel: DenseVectorKernel,
+    /// Input rows multiplied by each weight row; more than one only for
+    /// [`DenseVectorKernel::BlockPerRow`].
+    pub tokens: usize,
 }
 
 #[derive(Debug)]
