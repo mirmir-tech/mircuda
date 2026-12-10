@@ -106,6 +106,8 @@ fn rerun_sources() {
         "variable_grouped_fp4_pair_sm120.cuh",
         "variable_grouped_bf16_sm120.cu",
         "variable_grouped_bf16_sm120.cuh",
+        "variable_grouped_fp8_sm120.cu",
+        "variable_grouped_fp8_sm120.cuh",
         "marlin/repack.cu",
         "marlin/dense_kernel.cu",
         "marlin/moe_kernel.cu",
@@ -187,6 +189,11 @@ fn compile_cutlass(configure: &impl Fn(&mut cc::Build)) -> Result<(), Box<dyn Er
     variable_grouped_bf16
         .file("native/variable_grouped_bf16_sm120.cu")
         .compile("mircuda_cutlass_variable_grouped_bf16");
+    let mut variable_grouped_fp8 = cc::Build::new();
+    configure_cutlass(&mut variable_grouped_fp8);
+    variable_grouped_fp8
+        .file("native/variable_grouped_fp8_sm120.cu")
+        .compile("mircuda_cutlass_variable_grouped_fp8");
     Ok(())
 }
 

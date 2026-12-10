@@ -22,9 +22,10 @@ pub use scaled_fp8::{
     ScaledFp8Plan, ScaledFp8Scale, ScaledFp8Spec, ScaledFp8Tile, ScaledFp8WeightScale,
 };
 pub use variable_grouped::{
-    PairedVariableGroupedFp4Launch, PairedVariableGroupedFp4Plan, VariableGroupedBf16Plan,
-    VariableGroupedBf16Spec, VariableGroupedFp4Metadata, VariableGroupedFp4Operands,
-    VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    PairedVariableGroupedFp4Launch, PairedVariableGroupedFp4Plan, VARIABLE_GROUPED_FP8_SCALE_BLOCK,
+    VariableGroupedBf16Plan, VariableGroupedBf16Spec, VariableGroupedFp4Metadata,
+    VariableGroupedFp4Operands, VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    VariableGroupedFp8Operands, VariableGroupedFp8Plan, VariableGroupedFp8Spec,
 };
 pub use vector::{
     DENSE_VECTOR_MAX_COLUMNS, DENSE_VECTOR_MAX_TOKENS, DenseVectorKernel, DenseVectorPlan,
