@@ -32,9 +32,10 @@ pub use cutlass::{
     FmhaBf16Plan, FmhaBf16Spec, FmhaCausalWindow, FmhaPagedMask, IndexedGroupedFp4Plan,
     IndexedGroupedFp4Spec, PaddedAttentionElement, PaddedAttentionPlan,
     PairedVariableGroupedFp4Launch, PairedVariableGroupedFp4Plan, ScaledFp8Plan, ScaledFp8Scale,
-    ScaledFp8Spec, ScaledFp8Tile, ScaledFp8WeightScale, VariableGroupedBf16Plan,
-    VariableGroupedBf16Spec, VariableGroupedFp4Metadata, VariableGroupedFp4Operands,
-    VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    ScaledFp8Spec, ScaledFp8Tile, ScaledFp8WeightScale, VARIABLE_GROUPED_FP8_SCALE_BLOCK,
+    VariableGroupedBf16Plan, VariableGroupedBf16Spec, VariableGroupedFp4Metadata,
+    VariableGroupedFp4Operands, VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    VariableGroupedFp8Operands, VariableGroupedFp8Plan, VariableGroupedFp8Spec,
 };
 pub use driver::{Context, Device, DeviceInfo, Driver, Stream};
 pub use error::{Error, Result};

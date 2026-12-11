@@ -25,5 +25,5 @@ pub use scaled_fp8::{
 };
 pub use variable_grouped::{
     PairedVariableGroupedFp4Plan, VariableGroupedBf16Plan, VariableGroupedBf16Spec,
-    VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    VariableGroupedFp4Plan, VariableGroupedFp4Spec, VariableGroupedFp8Plan, VariableGroupedFp8Spec,
 };

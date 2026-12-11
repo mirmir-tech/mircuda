@@ -13,7 +13,7 @@ pub use platform::{
     IndexedGroupedFp4Spec, PaddedAttentionDataType, PaddedAttentionPlan, PaddedAttentionSpec,
     PairedVariableGroupedFp4Plan, ScaledFp8Plan, ScaledFp8ScaleType, ScaledFp8Spec, ScaledFp8Tile,
     ScaledFp8WeightScaleType, VariableGroupedBf16Plan, VariableGroupedBf16Spec,
-    VariableGroupedFp4Plan, VariableGroupedFp4Spec,
+    VariableGroupedFp4Plan, VariableGroupedFp4Spec, VariableGroupedFp8Plan, VariableGroupedFp8Spec,
 };
 pub use platform::{
     Capture, CaptureActivity, CaptureMode, CompileSpec, CompiledCubin, CompiledPtx, Context,
